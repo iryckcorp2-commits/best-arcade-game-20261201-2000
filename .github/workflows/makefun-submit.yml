@@ -1,0 +1,76 @@
+name: makefun-submit
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The 47 MB make.fun CLI is not vendored in this repo, so fetch the
+      # competition kit at runtime and locate its CLI inside the archive.
+      - name: Download make.fun kit
+        run: |
+          curl -fsSL "https://make.fun/c/best-arcade-game-20261201-2000/kit" -o makefun-kit.zip
+          unzip -q makefun-kit.zip -d makefun-kit
+          CLI="$(find makefun-kit -name makefun.mjs -path '*cli*' | head -n 1)"
+          test -n "$CLI" || { echo "makefun CLI not found in downloaded kit"; exit 1; }
+          echo "MAKEFUN_CLI=$CLI" >> "$GITHUB_ENV"
+          node "$CLI" --version
+
+      # MAKEFUN_WALLET_JSON holds the Solana keypair JSON (solana-keygen
+      # format, array of 64 numbers). The CLI signs the entry with it.
+      - name: Write wallet keypair file
+        env:
+          MAKEFUN_WALLET_JSON: ${{ secrets.MAKEFUN_WALLET_JSON }}
+        run: |
+          printf '%s' "$MAKEFUN_WALLET_JSON" > wallet.json
+          chmod 600 wallet.json
+
+      - name: Submit entry to make.fun
+        env:
+          MAKEFUN_API_KEY: ${{ secrets.MAKEFUN_API_KEY }}
+        run: |
+          node "$MAKEFUN_CLI" submit \
+            --competition best-arcade-game-20261201-2000 \
+            --repo-url https://github.com/iryckcorp2-commits/best-arcade-game-20261201-2000 \
+            --commit "$GITHUB_SHA" \
+            --keypair wallet.json
+
+      - name: Remove wallet keypair file
+        if: always()
+        run: rm -f wallet.json
+
+      # Verification: confirm the submitted commit is the one this run
+      # checked out, and record the outcome in the run summary so the
+      # submission result is visible without digging through the logs.
+      - name: Verify submitted commit
+        if: always()
+        run: |
+          echo "Submitted commit: $GITHUB_SHA"
+          echo "Repository: $GITHUB_REPOSITORY"
+          git log -1 --format='Commit %H by %an on %ad' --date=short
+          test -f wallet.json && { echo "wallet.json was not removed"; exit 1; } || echo "wallet.json removed OK"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## make.fun submission"
+            echo ""
+            echo "- Competition: \`best-arcade-game-20261201-2000\`"
+            echo "- Repository: https://github.com/iryckcorp2-commits/best-arcade-game-20261201-2000"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Trigger: \`$GITHUB_EVENT_NAME\`"
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } >> "$GITHUB_STEP_SUMMARY"

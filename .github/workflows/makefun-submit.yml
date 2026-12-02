@@ -21,8 +21,9 @@ jobs:
       # competition kit at runtime and locate its CLI inside the archive.
       - name: Download make.fun kit
         run: |
-          curl -fsSL "https://make.fun/c/best-arcade-game-20261201-2000/kit" -o makefun-kit.zip
-          unzip -q makefun-kit.zip -d makefun-kit
+          curl -fsSL "https://make.fun/c/best-arcade-game-20261201-2000/kit" -o makefun-kit.tar.gz
+          mkdir -p makefun-kit
+          tar -xzf makefun-kit.tar.gz -C makefun-kit
           CLI="$(find makefun-kit -name makefun.mjs -path '*cli*' | head -n 1)"
           test -n "$CLI" || { echo "makefun CLI not found in downloaded kit"; exit 1; }
           echo "MAKEFUN_CLI=$CLI" >> "$GITHUB_ENV"
